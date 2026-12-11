@@ -14,11 +14,11 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Setup Cangjie toolchain (1.2.0 + stdx)
+      - name: Setup Cangjie toolchain (1.2.1 + stdx)
         uses: Zxilly/setup-cangjie@v3
         with:
           channel: sts
-          version: 1.2.0
+          version: 1.2.1
           components: stdx
 
       - name: Install test dependencies (jq for plugin hooks, sqlite3 for db reads)
