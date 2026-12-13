@@ -890,6 +890,20 @@ class SubChildFactory {
     }
 }
 
+/**
+ * 回合收尾清中断门的 provider（issue #17 回归）：
+ * 模拟"全局中断门被外部在回合中途置位"——web 端对空闲会话 cancel、或同进程
+ * 另一会话的 cancel，都会置位进程级 InterruptGate 而不经过本 Agent.interrupt()。
+ */
+class GateSetterProvider <: LlmProvider {
+    public func chatStream(messages: ArrayList<ChatMessage>, tools: ArrayList<ToolSpec>,
+        onDelta: (String) -> Unit, onReasoning: (String) -> Unit,
+        onTokenEstimate: (Int64) -> Unit, isCancelled: () -> Bool): ModelResponse {
+        InterruptGate.request()
+        return ModelResponse("done", ArrayList<ToolCall>())
+    }
+}
+
 @Test
 public class SubagentIsolationTest {
 
@@ -966,6 +980,21 @@ public class SubagentIsolationTest {
         @Assert(sub.sessionId == "sess-sub/sub-explore", true)
         @Assert(sub.spillDir == tmpPath("cjh_ut_sub_spill"), true)
         @Assert(sub.toolResultMaxChars == config.toolResultMaxChars, true)
+    }
+
+    // issue #17 回归：回合收尾必须清全局中断门。
+    // 场景：门被外部在回合内置位（不经本 Agent.interrupt()），回合正常跑完——
+    // 旧实现只在 beginRound() 清门，残留在下次 beginRound 前把每条 bash 判成中断。
+    @TestCase
+    public func testEndRoundClearsInterruptGate(): Unit {
+        InterruptGate.clear()
+        let (agent, _, _) = this.buildParent(GateSetterProvider(), Capability())
+        try {
+            let _ = agent.run("跑一个正常回合")
+            @Assert(InterruptGate.requested(), false)
+        } finally {
+            InterruptGate.clear()
+        }
     }
 
     @TestCase

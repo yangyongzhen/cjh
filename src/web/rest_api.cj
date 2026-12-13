@@ -196,11 +196,13 @@ public class RestApi <: HttpRequestHandler {
             sessionObj.put("title", JsonString(title))
             // 从 ID 提取秒级时间戳：旧格式 s<sec>，新格式 s<sec>.<ms>.<counter>
             sessionObj.put("created_at", JsonInt(sessionCreatedAt(id)))
-            // 会话健康：被打断的回合会留下孤儿 tool 消息，历史残缺的会话发消息必 400。
-            // 提前标记，客户端可在恢复前提示「建议修复/删除」而不是撞上 400 才知道。
-            let defects = store.defectCount(id)
-            sessionObj.put("corrupted", JsonBool(defects > 0))
-            sessionObj.put("defects", JsonInt(defects))
+            // 会话健康（issue #19）：被打断的回合会留下孤儿 tool 消息/悬空 tool_calls，
+            // 但全部是 repairHistory 可幂等修复的形态（发上游前自动修复），会话可照常恢复——
+            // 对外语义用 interrupted 表达"被打断过"，不再误标 corrupted。
+            let health = sessionHealthJson(store.defectCount(id))
+            sessionObj.put("corrupted", health.get("corrupted").getOrThrow())
+            sessionObj.put("interrupted", health.get("interrupted").getOrThrow())
+            sessionObj.put("defects", health.get("defects").getOrThrow())
             // 用量快照（旧会话/Web 尚未记录时缺键 = 未记录，不虚报 0）
             if (let Some(u) <- store.usageOf(id)) {
                 sessionObj.put("usage", u.toJson())
@@ -243,9 +245,10 @@ public class RestApi <: HttpRequestHandler {
                 obj.put("id", JsonString(id))
                 obj.put("title", JsonString(store.titleOf(id)))
                 obj.put("messages", JsonInt(Int64(msgs.size)))
-                let defects = historyDefectCount(msgs)
-                obj.put("corrupted", JsonBool(defects > 0))
-                obj.put("defects", JsonInt(defects))
+                let health = sessionHealthJson(historyDefectCount(msgs))
+                obj.put("corrupted", health.get("corrupted").getOrThrow())
+                obj.put("interrupted", health.get("interrupted").getOrThrow())
+                obj.put("defects", health.get("defects").getOrThrow())
                 if (let Some(u) <- store.usageOf(id)) {
                     obj.put("usage", u.toJson())
                 }
@@ -469,6 +472,8 @@ public class RestApi <: HttpRequestHandler {
         obj.put("webPort", JsonInt(Int64(this.config.webPort)))
         obj.put("webBindAddr", JsonString(this.config.webBindAddr))
         obj.put("webAuthToken", JsonString(this.config.webAuthToken))
+        // 断线策略：true=WS 断开后本轮继续跑完（无人值守长任务），false=断开即打断（issue #18）
+        obj.put("webKeepRunningOnDisconnect", JsonBool(this.config.webKeepRunningOnDisconnect))
         // web search
         obj.put("webSearchEnabled", JsonBool(this.config.webSearchEnabled))
         obj.put("webSearchProvider", JsonString(this.config.webSearchProvider))
@@ -555,6 +560,21 @@ public class RestApi <: HttpRequestHandler {
             // 脱敏占位合并：env 值为 *** 的项沿用磁盘原值，避免"读出来再存回去"抹掉密钥
             mcpUpdate = Some(reconcileMaskedEnv(parsed, this.config.mcpServers))
         }
+        // 未知键显式拒绝（issue #18）：原先静默 ok，宿主无法判断"改成功没有"。
+        // 在应用任何字段之前拦截，避免"合法键已生效、整体却返回失败"的半截状态。
+        let unknown = settingsUnknownKeys(updates)
+        if (unknown.size > 0) {
+            var names = StringBuilder()
+            for (i in 0..unknown.size) {
+                if (i > 0) { names.append(", ") }
+                names.append(unknown[i])
+            }
+            var errObj = JsonObject()
+            errObj.put("ok", JsonBool(false))
+            errObj.put("error", JsonString("不支持的配置键: ${names}（支持的字段见 GET /api/settings）"))
+            res.body(errObj.toJsonString().toArray())
+            return
+        }
         // 应用更新到 config
         applySettingsUpdate(updates)
         match (mcpUpdate) {
@@ -632,6 +652,7 @@ public class RestApi <: HttpRequestHandler {
                 case "webPort" => if (isInt(v)) { this.config.webPort = UInt16(v.asInt().getValue()) }
                 case "webBindAddr" => if (isStr(v)) { this.config.webBindAddr = v.asString().getValue() }
                 case "webAuthToken" => if (isStr(v)) { this.config.webAuthToken = v.asString().getValue() }
+                case "webKeepRunningOnDisconnect" => if (isBool(v)) { this.config.webKeepRunningOnDisconnect = v.asBool().getValue() }
                 case "webSearchEnabled" => if (isBool(v)) { this.config.webSearchEnabled = v.asBool().getValue() }
                 case "webSearchProvider" => if (isStr(v)) { this.config.webSearchProvider = v.asString().getValue() }
                 case "webSearchMaxResults" => if (isInt(v)) { this.config.webSearchMaxResults = v.asInt().getValue() }
@@ -1097,4 +1118,58 @@ public func jsonArrFromStrings(list: ArrayList<String>): JsonArray {
         arr.add(JsonString(list[i]))
     }
     return arr
+}
+
+/**
+ * POST /api/settings 支持的键（issue #18）。
+ *
+ * 唯一来源：applySettingsUpdate 的 case 分支 + 在它之外单独处理的 mcpServers。
+ * 两边必须同步维护——加白名单分支时这里同步加，否则合法键会被误拒。
+ */
+public func settingsKnownKeys(): HashSet<String> {
+    let keys = HashSet<String>()
+    keys.add("baseUrl"); keys.add("model"); keys.add("apiKey")
+    keys.add("maxIterations"); keys.add("systemPrompt"); keys.add("temperature")
+    keys.add("maxTokens"); keys.add("compactThreshold"); keys.add("compactKeep")
+    keys.add("toolResultMaxChars"); keys.add("theme")
+    keys.add("webPort"); keys.add("webBindAddr"); keys.add("webAuthToken")
+    keys.add("webKeepRunningOnDisconnect")
+    keys.add("webSearchEnabled"); keys.add("webSearchProvider"); keys.add("webSearchMaxResults")
+    keys.add("webFetchEnabled"); keys.add("webFetchMaxChars")
+    keys.add("mcpServers")  // 在 applySettingsUpdate 之外单独处理
+    keys.add("enabledSkills"); keys.add("enabledPlugins")
+    return keys
+}
+
+/**
+ * 挑出 POST /api/settings 里不被支持的键（issue #18：未知键原先静默 ok，
+ * 宿主无法判断"到底改成功没有"——现在显式拒绝并列出支持范围）。
+ */
+public func settingsUnknownKeys(updates: JsonObject): ArrayList<String> {
+    let known = settingsKnownKeys()
+    let unknown = ArrayList<String>()
+    for ((k, _) in updates.getFields()) {
+        if (!known.contains(k)) {
+            unknown.add(k)
+        }
+    }
+    return unknown
+}
+
+/**
+ * 会话健康标记（issue #19）：断线/被打断 ≠ 损坏。
+ *
+ * defects 计的是孤儿 tool 消息/悬空 tool_calls——这些全部是 repairHistory
+ * 可幂等修复的形态（Agent 每轮发上游前自动修复），会话可安全恢复，不构成
+ * "损坏"。对外语义：
+ *   - interrupted: true = 有被打断留下的残缺（可恢复，可照常续聊）
+ *   - corrupted:   保留键名兼容旧客户端，当前恒 false（无"修复后仍不可用"的形态）
+ *   - defects:     残缺处数，供客户端展示严重程度
+ */
+public func sessionHealthJson(defects: Int64): JsonObject {
+    var obj = JsonObject()
+    obj.put("corrupted", JsonBool(false))
+    obj.put("interrupted", JsonBool(defects > 0))
+    obj.put("defects", JsonInt(defects))
+    return obj
 }

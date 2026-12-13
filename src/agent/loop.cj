@@ -857,6 +857,11 @@ public class Agent {
         } finally {
             this.interruptLock.unlock()
         }
+        // 工具中断门随回合收尾清零（issue #17）：门是进程级静态旗标，先前只在
+        // beginRound() 清——若中断请求落在回合间隙（如 web 端对空闲会话 cancel、
+        // 或另一会话的 cancel 全局置位），下一回合开始前每条 bash 都会被判中断。
+        // 中断已被本回合消费（或未发生），收尾即清，别留到下一个回合才兜底。
+        InterruptGate.clear()
     }
 
     /**
