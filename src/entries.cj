@@ -1530,6 +1530,10 @@ func bgSurvivalSuffix(n: Int64): String {
 func shutdownBackgroundTasks(): Unit {
     match (bgTaskRegistry) {
         case Some(bg) =>
+            // issue #21：先收割已退出的任务终态，再杀仍在运行的。
+            // 无头模式没有 TUI/Web 的持续收割节拍，任务自然结束后状态仍停在 running，
+            // 直接 killAll 会把已完成任务误杀为"被取消"，输出与退出码丢失。
+            bg.harvestAll()
             let n = bg.killAll()
             if (n > 0) {
                 Log.warn("[bg] 退出前结束 ${n} 个后台任务")

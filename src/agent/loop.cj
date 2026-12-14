@@ -357,14 +357,21 @@ public class ContinuationPolicy {
      * @param text 本轮模型的纯文本答复
      * @param hasInProgress 是否存在 InProgress 待办
      * @param lastToolFailed 上一批工具调用里是否有失败（isError）
+     * @param hasUnfinishedBgTask 是否存在未收割的后台任务（issue #20）
      */
-    public static func needsContinuation(text: String, hasInProgress: Bool, lastToolFailed: Bool): Bool {
+    public static func needsContinuation(text: String, hasInProgress: Bool, lastToolFailed: Bool,
+        hasUnfinishedBgTask: Bool): Bool {
         if (hasInProgress) {
             return true
         }
         // 结构性判据：工具刚失败，模型却只回一句"我来修…"就收束。
         // 与措辞无关、与是否用待办无关——真实会话里模型既没建待办，也不是冒号收尾。
         if (lastToolFailed) {
+            return true
+        }
+        // issue #20：bash_start 起了后台任务但模型直接纯文本收尾，任务永远不被收割。
+        // 无头模式尤其致命：shutdownBackgroundTasks 会把它当运行中任务误杀（issue #21）。
+        if (hasUnfinishedBgTask) {
             return true
         }
         return ContinuationPolicy.endsWithLeadIn(text)
@@ -1685,7 +1692,11 @@ public class Agent {
             if (response.text.size > 0 &&
                 continuationNudges < ContinuationPolicy.MAX_NUDGES &&
                 iterations < this.config.maxIterations * segmentsDone) {
-                if (ContinuationPolicy.needsContinuation(response.text, this.hasInProgressTodo(), lastToolFailed)) {
+                let hasBg = match (currentBackgroundRegistry()) {
+                    case Some(reg) => reg.runningTasks().size > 0
+                    case None => false
+                }
+                if (ContinuationPolicy.needsContinuation(response.text, this.hasInProgressTodo(), lastToolFailed, hasBg)) {
                     continuationNudges += 1
                     let open = this.openTodoItems()
                     Log.warn("纯文本收束但任务未收尾（未完成待办 ${open.size} 项，上批工具失败 ${lastToolFailed}），注入续跑指令 ${continuationNudges}/${ContinuationPolicy.MAX_NUDGES}")

@@ -600,5 +600,21 @@ public class CapActionTest {
         @Assert(n.contains("read_file"), true)
         @Assert(n.contains("sed"), true)
     }
+
+    /**
+     * issue #20 回归：bash_start 起了后台任务但模型直接纯文本收尾 → 必须续跑。
+     *
+     * 真实会话（wait 基准场景）：模型调 bash_start 后只回一句「后台任务已启动」就结束，
+     * done.txt 永远不被读取。旧判据只看待办/工具失败/承接句，漏掉"存在未收割后台任务"。
+     */
+    @TestCase
+    public func testUnfinishedBgTaskNudges(): Unit {
+        // 纯函数判据：hasUnfinishedBgTask=true 时必续跑，与文本内容无关
+        @Assert(ContinuationPolicy.needsContinuation("后台任务已启动。", false, false, true), true)
+        // 对照：无后台任务、无待办、无工具失败、文本不以冒号收尾 → 不续跑
+        @Assert(ContinuationPolicy.needsContinuation("任务完成。", false, false, false), false)
+        // 优先级：hasInProgress 仍优先于后台任务判据（两者任一为 true 即续跑）
+        @Assert(ContinuationPolicy.needsContinuation("完成。", true, false, false), true)
+    }
 }
 

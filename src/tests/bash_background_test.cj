@@ -773,4 +773,42 @@ public class BashBackgroundTest {
         }
         @Assert(wire, "failed")
     }
+
+    /**
+     * issue #21 回归：shutdownBackgroundTasks 必须先 harvestAll 再 killAll。
+     *
+     * 无头模式（--mode json）没有 TUI/Web 的持续收割节拍：任务自然结束后状态仍停在
+     * running，直接 killAll 会把已完成任务误杀为"被取消"，输出与退出码丢失。
+     * 契约：harvestAll 后，已完成任务保留终态与退出码；killAll 只影响仍运行中的任务。
+     */
+    @TestCase
+    public func testShutdownHarvestsBeforeKill(): Unit {
+        let reg = this.newRegistry("bg_shutdown_harvest", 4)
+        // 任务 A：快速完成（0.2s 后退出，exit 0）
+        let ra = reg.start("sleep 0.2; echo A-DONE", "task-a", "", "/bin/bash", true, 0, 0)
+        @Assert(ra.ok, true)
+
+        // 等待任务 A 自然结束，但**不**调 harvestAll（模拟无头模式：没人收割）
+        var waited: Int64 = 0
+        while (waited < 1500) {
+            sleep(Duration.millisecond * 50)
+            waited += 50
+        }
+
+        // 模拟 shutdownBackgroundTasks：先 harvestAll 再 killAll
+        reg.harvestAll()
+        // 任务 A：已收割为终态，exit 0，未被杀
+        match (reg.find(ra.taskId)) {
+            case Some(t) =>
+                @Assert(t.state().isTerminal(), true)
+                @Assert(t.exitCode(), 0)
+                @Assert(t.state().wire(), "succeeded")
+            case None => @Assert("present", "missing")
+        }
+        // killAll 对已终态任务返回 0（A 已完成，不应被计入被杀数）
+        let killed = reg.killAll()
+        @Assert(killed, 0)
+        // 清理
+        let _ = reg.killAll()
+    }
 }
