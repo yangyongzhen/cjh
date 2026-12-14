@@ -2,7 +2,7 @@
   cjc-version = "1.2.1"
   name = "cjh"
   description = "nothing here"
-  version = "1.6.26"
+  version = "1.6.27"
   license = "MIT"
   target-dir = ""
   output-type = "executable"
