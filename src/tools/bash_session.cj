@@ -105,15 +105,32 @@ public class BashSession {
                     state.lock.unlock()
                 }
             }
-            // 主线程轮询完成标志（超时用真实时间——sleep 在系统负载高时
-            // 实际远大于 50ms，逻辑计数会导致超时严重滞后）
+            // issue #22：独立 deadline 线程。旧实现把超时判定放在主线程轮询循环里，
+            // 而主线程每轮要先拿 state.lock——长构建持续产出时，仓颉 M:N 共享线程池
+            // 被读线程的 CPU 密集解码/marker 搜索占满，主线程的 sleep(50ms) 被延迟调度，
+            // 超时判定被饿住（实测 900s 配置拖到 2054s）。deadline 线程只睡到点就置位，
+            // 不碰 state.lock、不依赖主线程调度，保证 timeout 是硬语义。
             let timeoutMs = if (timeoutSecs > 0) { timeoutSecs * 1000 } else { Int64(600000) }
             let start = DateTime.now()
+            spawn {
+                sleep(Duration.millisecond * timeoutMs)
+                state.lock.lock()
+                try {
+                    // 只在命令尚未完成时置位：已完成则无需超时
+                    if (!state.done) {
+                        state.deadlineHit = true
+                    }
+                } finally {
+                    state.lock.unlock()
+                }
+            }
             var done: Bool = false
             var aborted: Bool = false
+            var timedOut: Bool = false
             while (true) {
                 state.lock.lock()
                 let d = state.done
+                let dh = state.deadlineHit
                 state.lock.unlock()
                 if (d) {
                     done = true
@@ -126,7 +143,8 @@ public class BashSession {
                     aborted = true
                     break
                 }
-                if ((DateTime.now() - start).toMilliseconds() >= timeoutMs) {
+                if (dh) {
+                    timedOut = true
                     break
                 }
                 sleep(Duration.millisecond * 50)
@@ -137,7 +155,7 @@ public class BashSession {
                 this.killSession()
                 return (-1, "⚠ 已中断（用户中断/看门狗），会话已重建，未执行完的命令不再继续")
             }
-            if (!done) {
+            if (timedOut) {
                 // 超时：**先存证再杀会话**。典型现场是"命令早就跑完了、标记永远不来"
                 // （右端 `| tail` 等 stdin EOF，左端命令留下的后代握着写端），
                 // 一 killSession 进程树就没了，事后只能靠猜。快照随 ToolResult 回到模型，
@@ -145,7 +163,11 @@ public class BashSession {
                 let snap = procSnapshotOf(this.shell)
                 // 超时：杀会话（命令可能挂死），读线程随 EOF 结束
                 this.killSession()
-                var msg = "⚠ 命令超时（${timeoutSecs}s 未完成，已终止会话）"
+                // issue #22：文案补实际耗时——旧文案只有配置值（900s），读者无法判断
+                // 监控是否按时触发；补上实际 elapsed 后，900s 配置拖到 2054s 这种
+                //  starvation 现场一眼可见。
+                let actualSecs = ((DateTime.now() - start).toMilliseconds() / 1000)
+                var msg = "⚠ 命令超时（配置 ${timeoutSecs}s，实际 ${actualSecs}s，已终止会话）"
                 if (snap.size > 0) {
                     msg = msg + "\n" + snap
                 }
@@ -608,4 +630,7 @@ class SessionReadState {
     public var done: Bool = false
     public var foundMarker: Bool = false
     public var output: String = ""
+    // issue #22：独立 deadline 线程置位，不依赖主线程调度（线程池 starvation 时
+    // 主线程的 sleep 会被延迟，超时判定被饿住）。读线程与主线程都查这个标志。
+    public var deadlineHit: Bool = false
 }

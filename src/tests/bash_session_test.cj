@@ -128,6 +128,37 @@ public class BashSessionTest {
         }
     }
 
+    /**
+     * issue #22 回归：独立 deadline 线程保证超时是硬语义。
+     *
+     * 旧实现把超时判定放在主线程轮询循环里，长构建持续产出时仓颉 M:N 共享线程池
+     * 被读线程占满，主线程 sleep 被延迟调度，超时判定被饿住（实测 900s 配置拖到
+     * 2054s）。新实现用独立 deadline 线程只睡到点就置位，不依赖主线程调度。
+     *
+     * 契约：
+     *  1. 超时返回时间接近配置值（留余量吸收 sleep 膨胀/调度延迟）
+     *  2. 超时文案含"实际 Ns"（读者可判断监控是否按时触发）
+     *  3. 持续输出的命令（模拟读线程 CPU 密集）不改变上述行为
+     */
+    @TestCase
+    public func testDeadlineThreadHardTimeout(): Unit {
+        let s = BashSession()
+        try {
+            // seq 持续输出 200 万行 + timeout=2s：模拟长构建持续产出、读线程占满线程池
+            let t0 = DateTime.now()
+            let (c1, o1) = s.execute("seq 1 2000000", 2)
+            let elapsedMs = (DateTime.now() - t0).toMilliseconds()
+            @Assert(c1, -1)
+            @Assert(o1.contains("超时"), true)
+            // 硬语义：返回时间应接近 2s（留 3s 余量吸收 sleep 膨胀/调度延迟）
+            @Assert(elapsedMs < 5000, true)
+            // 文案补实际耗时：应含"实际"（issue #22 建议 3）
+            @Assert(o1.contains("实际"), true)
+        } finally {
+            s.close()
+        }
+    }
+
     @TestCase
     public func testInterruptGateStopsRunningCommand(): Unit {
         // 回归 2026-11-06 事故：工具执行期间中断打不进去。
