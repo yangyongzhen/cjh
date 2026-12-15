@@ -6,10 +6,10 @@
 
 [![Website](https://img.shields.io/badge/website-yangyongzhen.github.io%2Fcjh-00868B)](https://yangyongzhen.github.io/cjh/)
 [![CI](https://github.com/yangyongzhen/cjh/actions/workflows/ci.yml/badge.svg)](https://github.com/yangyongzhen/cjh/actions/workflows/ci.yml)
-[![Release](https://img.shields.io/badge/release-v1.6.24-00868B)](https://atomgit.com/qq8864/cjh/releases)
+[![Release](https://img.shields.io/badge/release-v1.6.29-00868B)](https://atomgit.com/qq8864/cjh/releases)
 [![AtomGitStars](https://atomgit.com/qq8864/cjh/star/badge.svg)](https://atomgit.com/qq8864/cjh)
 [![Cangjie](https://img.shields.io/badge/language-Cangjie-00868B)](https://cangjie-lang.cn)
-[![Tests](https://img.shields.io/badge/tests-877%20passed-2ea44f)](./scripts/test.sh)
+[![Tests](https://img.shields.io/badge/tests-891%20passed-2ea44f)](./scripts/test.sh)
 [![Platform](https://img.shields.io/badge/platform-Linux%20%7C%20Windows-lightgrey)](https://atomgit.com/qq8864/cjh/releases)
 [![License](https://img.shields.io/badge/license-MIT-2ea44f)](./LICENSE)
 
@@ -38,8 +38,8 @@ curl -fsSL https://yangyongzhen.github.io/cjh/install.sh | bash
 **Try it without spending a cent** (Mock mode: no network, no API key needed):
 
 ```bash
-curl -LO https://atomgit.com/qq8864/cjh/releases/download/v1.6.24/cjh-v1.6.24-linux-x64.tar.gz
-tar xzf cjh-v1.6.23-linux-x64.tar.gz
+curl -LO https://atomgit.com/qq8864/cjh/releases/download/v1.6.29/cjh-v1.6.29-linux-x64.tar.gz
+tar xzf cjh-v1.6.29-linux-x64.tar.gz
 CJH_MOCK=1 ./cjh-linux-x64
 ```
 
@@ -50,7 +50,7 @@ export DEEPSEEK_API_KEY=sk-xxx     # or OPENAI_API_KEY / DASHSCOPE_API_KEY / CJH
 ./cjh-linux-x64                     # TUI by default; --cli for plain text, --mode json for headless
 ```
 
-Windows: grab [`cjh-v1.6.24-windows-x64-selfcontained.zip`](https://atomgit.com/qq8864/cjh/releases/download/v1.6.24/cjh-v1.6.24-windows-x64-selfcontained.zip) and unzip — keep the exe next to its 4 runtime DLLs. Building from source: see [Quick Start](#-quick-start).
+Windows: grab [`cjh-v1.6.29-windows-x64-selfcontained.zip`](https://atomgit.com/qq8864/cjh/releases/download/v1.6.29/cjh-v1.6.29-windows-x64-selfcontained.zip) and unzip — keep the exe next to its 4 runtime DLLs. Building from source: see [Quick Start](#-quick-start).
 
 ![cjh session demo (real CLI output, mock mode)](docs/imgs/cjh-demo.gif)
 
@@ -65,7 +65,7 @@ Windows: grab [`cjh-v1.6.24-windows-x64-selfcontained.zip`](https://atomgit.com/
 | **What** | A terminal coding agent harness written from scratch in Cangjie: agent loop (message state machine + tool-call protocol) + tool system + diff-rendered TUI + remote web UI + plugin trust chain |
 | **Who** | ① people who want AI to edit code in the terminal without installing a Node/Python toolchain; ② Cangjie learners looking for a runnable, readable AI-application reference; ③ regulated / domestic-stack teams that require "no foreign runtime dependencies" |
 | **Why** | One static binary (Linux 19.4 MB / Windows exe 14.5 MB) with zero runtime dependencies; token efficiency and execution speed are measured, not claimed; plugins carry SHA256 checksums + SM2 signatures |
-| **Status** | v1.6.24, 877 unit tests green (plus 290 across the 6 publishable libraries), Linux / Windows builds published; long tasks now expose per-round model/tool wall time and token/cache hit rate in the status line and `/stats` (also `usage.model_ms` / `usage.tool_ms` in `--mode json`), cache Anthropic prompts with explicit breakpoints, and keep tool schemas byte-stable across sessions for prefix caching |
+| **Status** | v1.6.29, 891 unit tests green (plus 293 across the 6 publishable libraries), Linux / Windows builds published; new `tool_profile` config (`all`/`chat`/`read`/`code`) trims the model-visible tool schemas while the execution registry and safety checks stay intact; default prompt now carries batched independent calls, locate-before-read and diagnose-then-reverify discipline; long tasks expose per-round model/tool wall time and token/cache hit rate, and tool schemas stay byte-stable for prefix caching |
 
 ---
 
@@ -617,6 +617,7 @@ cjh has a built-in MCP client supporting stdio transport + JSON-RPC 2.0. After c
 
 | Version | Main Features |
 |---|---|
+| **v1.6.29** | **Tool schema loadout and execution discipline**: new `tool_profile` config (`all` default, `chat`/`read`/`code` trims the model-visible schemas — CLI/JSON/TUI wired; execution registry, capability and approval checks stay complete); `ToolRegistry.specsFor()` sorts by tool name for stable cross-turn/cross-session prefixes; default prompt merged with omp-style discipline (locate before read, batch independent calls, no re-reads, diagnose-and-reverify after failures); bash pipeline stage failures now surface a machine-readable `ERROR_CODE: pipeline_stage_failed` so `ToolResult.isError` reflects the real failure instead of the last exit code |
 | **v1.6.24** | **Long-task caching and attribution**: Anthropic prompt caching (`cache_control` breakpoints) plus usage accounting; tool schemas sorted for byte-stable cross-session prefixes; per-round `model_ms` / `tool_ms` in the status line and new `/stats` (per-round input/output tokens and cache hit), exported as `usage.model_ms` / `usage.tool_ms` in `--mode json`; task write scope rejects bash / MCP / plugin execution surfaces; declarative `${arg}` expansion is single-pass (injected values are never re-expanded); subagent failures propagate as tool errors; directory results are no longer stale-cached; file tools anchor relative paths to the workspace root; `CJH_CONFIG_DIR=` no longer crashes |
 | **v1.6.23** | **Long-task efficiency**: `edit` accepts multiple hunks for one file and writes atomically (any failed match aborts the whole call); bash surfaces failures in earlier pipeline stages instead of trusting only the last exit code; `--mode json` adds per-tool `duration_ms` / `is_error` / `bytes`; failing tool output is force-expanded in the TUI; the work-loop prompt forbids unrequested packaging/CI/license/venv files and re-running green tests after doc-only edits; the write_file size warning rises to 12000 chars/300 lines and the capability loose-mode notice prints once per config directory |
 | **v1.6.22** | **Progressive skill disclosure**: the system prompt carries a name + description index only; bodies load on demand through `skill_load`. Index lines are included or skipped whole in name order, and the budget applies to the index; `GET /api/skills` now distinguishes `bytes` (body) from `index_bytes` (index line). Long skill bodies no longer consume resident context; `/skills` shows each skill's index-injection status and the active index budget, so an over-budget skill is no longer mistaken for an enabled one |
