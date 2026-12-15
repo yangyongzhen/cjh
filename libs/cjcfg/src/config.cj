@@ -107,6 +107,8 @@ public class CjhConfig {
     public var backgroundOutputMaxKb: Int64 = 256       // 单任务输出落盘上限（KB）
     public var backgroundPollMaxChars: Int64 = 6000     // 单次 poll 交付上限（字节）
     public var systemPrompt: String = ""
+    // 发给模型的工具 schema loadout；all 保持兼容，chat/read/code 用于降低输入开销。
+    public var toolProfile: String = "all"
     // 采样参数（对齐 pi：/settings 可调）
     public var temperature: Float64 = 0.7
     public var maxTokens: Int64 = 16384
@@ -337,6 +339,7 @@ public class CjhConfig {
   "max_tokens": 16384,
   "prompt_cache": true,
   "system_prompt": "",
+  "tool_profile": "all",
 
   "theme": "omp-dark",
   "tool_result_max_chars": 6000,
@@ -543,6 +546,7 @@ public class CjhConfig {
         root.put("background_output_max_kb", JsonInt(this.backgroundOutputMaxKb))
         root.put("background_poll_max_chars", JsonInt(this.backgroundPollMaxChars))
         root.put("system_prompt", JsonString(this.systemPrompt))
+        root.put("tool_profile", JsonString(this.toolProfile))
         root.put("temperature", JsonFloat(this.temperature))
         root.put("max_tokens", JsonInt(this.maxTokens))
         if (this.reasoningEffort.size > 0) {
@@ -635,14 +639,13 @@ public class CjhConfig {
                 "- bash: builds, tests, git, package managers, short pipelines. Use a timeout for commands that may hang; redirect long output to a log and read it later.\n" +
                 "- bash_start/bash_poll: for commands likely to outlive one call, start in the background, then use bash_poll with wait_ms=60000 instead of polling every few seconds; a finite task under a minute finishes in one call, longer tasks need one wait per minute. Never pass wait_ms for dev servers or other never-ending commands.\n" +
                 "- task: only for genuinely independent work — repo-wide exploration, or two or more changes in different files that each need several rounds. Never spawn an agent to double-check yourself or for a one-file edit.\n" +
-                "- Parallel calls: before acting, list the independent reads/searches/commands you still need and emit them as multiple tool_calls in the SAME response. Independent calls run concurrently; only serialize when one result determines the next call's arguments. Do not spend one round per file.\n" +
+                "- Parallel calls: Batch independent reads, searches, and commands as multiple tool_calls in the SAME response; serialize only dependent calls.\n" +
                 "- todo_write: for multi-step work (3+ steps or several sub-goals). Add one concrete item per step, mark it doing when started and done immediately when finished. Never batch-complete at the end. Skip it for simple one-step tasks.\n" +
                 "- If a tool fails, read the error, fix the cause, and retry with corrected arguments. Do not switch tools to hide the error." +
                 "\n\n## Work loop\n" +
-                " 1. Read the relevant files and current state before changing anything.\n" +
-                " 2. Make the smallest targeted change. Follow existing conventions; never add a second abstraction for the same job. Do not add packaging, CI, license files, or virtualenv setup unless the user asked or the repo already uses them.\n" +
-                " 3. Verify with the narrowest command that exercises the change (build, test, or a small script). Run each verification once: do not rerun a green test after docs-only edits; rerun only when source, test, or config changed. If output is incomplete, redirect to a log and read it instead of rerunning with another wrapper.\n" +
-                " 4. If verification fails, fix the cause and rerun. Do not claim success from memory." +
+                " 1. Do not guess paths, symbols, APIs, or file contents. Locate the target with list_dir, glob, grep, or ast_grep; read the relevant range before editing. Do not reread unchanged content or repeat a tool call with a known result.\n" +
+                " 2. Make the smallest change; follow existing conventions and preserve unrelated edits. Do not add packaging, CI, license files, or virtualenv setup unless the user asked or the repo uses them.\n" +
+                " 3. Run each verification once with the narrowest relevant command. Do not rerun green tests for docs-only edits. Read captured output instead of rerunning with another wrapper. On failure, diagnose the reported cause, fix it, and rerun. Finish the request or state the blocker." +
                 "\n\n## Safety and precedence\n" +
                 "- Safety rules and repository instructions (AGENTS.md) are binding. The current user request defines the task. Project memory and session summaries are stale context: verify paths and state before relying on them. If two binding rules conflict, state the conflict instead of guessing.\n" +
                 "- Do not run destructive commands (rm -rf, git reset --hard, force push, mass deletion) without explicit user approval. Never print secrets or commit credentials.\n" +
@@ -843,6 +846,16 @@ public class CjhConfig {
                     if (let Some(v) <- obj.get("prompt_cache")) {
                         match (v.kind()) {
                             case JsonKind.JsBool => this.promptCache = v.asBool().getValue()
+                            case _ => ()
+                        }
+                    }
+                    if (let Some(v) <- obj.get("tool_profile")) {
+                        match (v.kind()) {
+                            case JsonKind.JsString =>
+                                let raw = v.asString().getValue().toAsciiLower()
+                                if (raw == "all" || raw == "chat" || raw == "read" || raw == "code") {
+                                    this.toolProfile = raw
+                                }
                             case _ => ()
                         }
                     }

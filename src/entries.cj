@@ -346,6 +346,7 @@ func runCli(sessionId: String): Int64 {
         cjhCfg.spillDir,
         effectiveSessionId)
     config.unattendedApproveTests = cjhCfg.unattendedApproval == "tests"
+    config.toolProfile = cjhCfg.toolProfile
 
     try {
         let provider: LlmProvider
@@ -616,6 +617,7 @@ func runJson(prompt: String, sessionId: String): Int64 {
         cjhCfg.spillDir,
         effectiveSessionId)
     config.unattendedApproveTests = cjhCfg.unattendedApproval == "tests"
+    config.toolProfile = cjhCfg.toolProfile
 
     try {
         let provider: LlmProvider
@@ -836,6 +838,7 @@ func runTui(sessionId: String): Int64 {
         cjhCfg.spillDir,
         effectiveSessionId)
     config.unattendedApproveTests = cjhCfg.unattendedApproval == "tests"
+    config.toolProfile = cjhCfg.toolProfile
     mark("AgentConfig built")
 
     var tuiOpt: Option<TuiApp> = None

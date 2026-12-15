@@ -63,6 +63,31 @@ public class RegistryTest {
     }
 
     @TestCase
+    public func testToolProfilesFilterStableSchemas(): Unit {
+        let registry = ToolRegistry()
+        registry.register(BashTool())
+        registry.register(ReadTool())
+        registry.register(WriteTool())
+        registry.register(GrepTool())
+        registry.register(GlobTool())
+        registry.register(ListDirTool())
+        let all = registry.specsFor("all")
+        let read = registry.specsFor("read")
+        let chat = registry.specsFor("chat")
+        let unknown = registry.specsFor("invalid")
+        @Assert(all.size, 6)
+        @Assert(read.size, 4)
+        @Assert(chat.size, 0)
+        @Assert(unknown.size, all.size)
+        for (i in 1..read.size) {
+            @Assert(read[i - 1].name < read[i].name, true)
+        }
+        // Schema 裁剪不删除执行注册表中的工具。
+        @Assert(registry.has("bash"), true)
+        @Assert(registry.has("write_file"), true)
+    }
+
+    @TestCase
     public func testExecuteDispatch(): Unit {
         // 用跨平台工具验证 dispatch 链路（原用 bash echo：Windows 上 BashTool 回落
         // PowerShell/无 Git Bash 时报错，测的就不再是 registry 本身了）

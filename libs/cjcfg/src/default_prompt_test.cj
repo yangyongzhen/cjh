@@ -49,6 +49,12 @@ public class DefaultSystemPromptTest {
         // 范围纪律：小工具任务实测多建 pyproject/LICENSE/venv，白烧数轮
         @Assert(cfg.systemPrompt.contains("Do not add packaging, CI, license files"), true)
         @Assert(cfg.systemPrompt.contains("unless the user asked"), true)
+        // 工具效率纪律：定位优先、独立调用并行、失败诊断后验证。
+        @Assert(cfg.systemPrompt.contains("Do not guess paths, symbols, APIs, or file contents"), true)
+        @Assert(cfg.systemPrompt.contains("Locate the target with list_dir, glob, grep, or ast_grep"), true)
+        @Assert(cfg.systemPrompt.contains("Do not reread unchanged content or repeat a tool call"), true)
+        @Assert(cfg.systemPrompt.contains("diagnose the reported cause, fix it, and rerun"), true)
+        @Assert(cfg.systemPrompt.contains("Batch independent reads, searches, and commands"), true)
         cleanDir(dir)
     }
 
@@ -101,6 +107,22 @@ public class DefaultSystemPromptTest {
         @Assert(cfg.systemPrompt.contains("wait_ms=60000"), true)
         @Assert(cfg.systemPrompt.contains("Reply in the user's language"), true)
         @Assert(cfg.systemPrompt.contains("answer in Chinese"), false)
+        cleanDir(dir)
+    }
+
+    @TestCase
+    public func testToolProfileConfig(): Unit {
+        let dir = testTmpPath("cjh_ut_tool_profile")
+        cleanDir(dir)
+        Directory.create(dir)
+        File.writeTo("${dir}/settings.json", "{\"model\": \"m\", \"base_url\": \"https://x/v1\", \"tool_profile\": \"READ\"}".toArray())
+        let cfg = CjhConfig(dir)
+        @Assert(cfg.toolProfile, "read")
+        cleanDir(dir)
+        Directory.create(dir)
+        File.writeTo("${dir}/settings.json", "{\"model\": \"m\", \"base_url\": \"https://x/v1\", \"tool_profile\": \"invalid\"}".toArray())
+        let fallback = CjhConfig(dir)
+        @Assert(fallback.toolProfile, "all")
         cleanDir(dir)
     }
 

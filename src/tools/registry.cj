@@ -89,11 +89,22 @@ public class ToolRegistry {
     }
 
     public func specs(): ArrayList<ToolSpec> {
+        return this.specsFor("all")
+    }
+
+    /**
+     * 返回给模型的稳定工具 loadout；注册表仍保留完整工具，执行和安全校验不受裁剪影响。
+     * profile 为空或 all 保持旧行为；chat/read/code 只减少 schema，不改变工具可执行性。
+     */
+    public func specsFor(profile: String): ArrayList<ToolSpec> {
         lock.lock()
         try {
             var list = ArrayList<ToolSpec>()
             for ((_, t) in this.tools) {
-                list.add(t.spec())
+                let name = t.spec().name
+                if (toolInProfile(name, profile)) {
+                    list.add(t.spec())
+                }
             }
             // HashMap 迭代顺序不稳定；按工具名稳定排序，保证 system prompt 的
             // 工具说明与 API tools 数组跨会话字节一致（OpenAI/DeepSeek 前缀缓存依赖）
@@ -102,6 +113,26 @@ public class ToolRegistry {
         } finally {
             lock.unlock()
         }
+    }
+
+    private func toolInProfile(name: String, profile: String): Bool {
+        if (profile.size == 0 || profile == "all") {
+            return true
+        }
+        if (profile == "chat") {
+            return false
+        }
+        if (profile == "read") {
+            return name == "read_file" || name == "grep" || name == "glob" ||
+                name == "list_dir" || name == "ast_grep"
+        }
+        if (profile == "code") {
+            return name == "bash" || name == "read_file" || name == "write_file" ||
+                name == "append_file" || name == "grep" || name == "list_dir" ||
+                name == "hashline_edit" || name == "glob" || name == "edit" ||
+                name == "ast_grep"
+        }
+        return true
     }
 
     /**

@@ -55,6 +55,14 @@ public class BashToolTest {
     }
 
     @TestCase
+    public func testPipelineFailureIsMachineReadableError(): Unit {
+        let tool = BashTool(60, true)
+        let result = tool.execute(this.buildArgs("false | true"))
+        @Assert(result.isError, true)
+        @Assert(result.content.contains("ERROR_CODE: pipeline_stage_failed"), true)
+    }
+
+    @TestCase
     public func testMissingCommandParam(): Unit {
         let tool = BashTool(60, false)  // 非会话路径（stderr 分离语义）
         var args = JsonObject()

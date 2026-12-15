@@ -124,7 +124,6 @@ public class BashSession {
                     state.lock.unlock()
                 }
             }
-            var done: Bool = false
             var aborted: Bool = false
             var timedOut: Bool = false
             while (true) {
@@ -133,7 +132,6 @@ public class BashSession {
                 let dh = state.deadlineHit
                 state.lock.unlock()
                 if (d) {
-                    done = true
                     break
                 }
                 // 中断可达：用户 Ctrl+C / TUI 看门狗请求中断 → 立刻杀会话。
@@ -456,7 +454,8 @@ public class BashSession {
                             if (content.size > 0) {
                                 content += "\n"
                             }
-                            content += "⚠ pipeline stage(s) failed while the final command exited 0 " +
+                            content += "ERROR_CODE: pipeline_stage_failed\n" +
+                                "⚠ pipeline stage(s) failed while the final command exited 0 " +
                                 "(PIPESTATUS: ${psText}). The result may be incomplete; " +
                                 "use `set -o pipefail` or inspect each stage."
                         }

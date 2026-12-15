@@ -145,6 +145,8 @@ public class AgentConfig {
     public let spillDir: String
     // 当前会话 ID（用于落盘文件按会话隔离）
     public let sessionId: String
+    // 仅裁剪发给模型的工具 schema；执行注册表保持完整，默认 all 保持兼容。
+    public var toolProfile: String = "all"
 
     public init(systemPrompt: String, maxIterations: Int64) {
         this.systemPrompt = systemPrompt
@@ -1343,7 +1345,7 @@ public class Agent {
             let roundReasoning = AtomicInt64(0)
             try {
                 this.onThinking()
-                response = this.provider.chatStream(this.messages, this.tools.specs(), { delta =>
+                response = this.provider.chatStream(this.messages, this.tools.specsFor(this.config.toolProfile), { delta =>
                     StreamTrace.onDelta(Int64(delta.size))
                     this.onDelta(delta)
                     var p = JsonObject()

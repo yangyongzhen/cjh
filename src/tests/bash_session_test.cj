@@ -410,6 +410,7 @@ public class BashPipelineStatusTest {
         try {
             let (code, out) = s.execute("false | true", 5)
             @Assert(code, 0)  // 最终命令确实成功
+            @Assert(out.contains("ERROR_CODE: pipeline_stage_failed"), true)
             @Assert(out.contains("pipeline stage(s) failed"), true)
             @Assert(out.contains("PIPESTATUS: 1 0"), true)
             @Assert(out.contains("__CJH_PS_"), false)  // 标记行必须剥离

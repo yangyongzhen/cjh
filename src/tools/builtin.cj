@@ -165,7 +165,8 @@ public class BashTool <: CjhTool {
                     }
                     return ToolResult(msg, true)
                 }
-                return ToolResult("exit code: ${code}\nstdout:\n${output}", code != 0)
+                let pipelineFailed = output.contains("ERROR_CODE: pipeline_stage_failed")
+                return ToolResult("exit code: ${code}\nstdout:\n${output}", code != 0 || pipelineFailed)
             }
             // 非会话路径（仅 useSession=false）：timeout 命令包装，base64 传命令
             // v1.3.17：shell 路径由 ShellProvider 按平台选择（Windows Git Bash / Linux /bin/bash）
@@ -1103,7 +1104,7 @@ public class ListDirTool <: CjhTool {
         var props = HashMap<String, JsonValue>()
         props.add("path", JsonSchema.str("Absolute directory path to list (relative paths resolve against the workspace root)"))
         let schema = JsonSchema.object(props, ArrayList<String>(["path"]))
-        return ToolSpec("list_dir", "List files and subdirectories under a directory. Use to understand project structure. Independent directories can be listed in one response.", schema)
+        return ToolSpec("list_dir", "List the immediate entries under one directory (not a recursive tree). Start with the workspace root, then inspect only relevant subdirectories as needed; do not repeat the same path or enumerate unrelated directories. Independent directories can be listed in one response.", schema)
     }
 
     public func execute(args: JsonObject): ToolResult {
